@@ -1,0 +1,1 @@
+ALTER TABLE users MODIFY password_hash VARCHAR(192) NOT NULL;

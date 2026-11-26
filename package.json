@@ -1,0 +1,33 @@
+{
+  "name": "aarya-hrms-backend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start:ai": "node --env-file-if-exists=.env src/start-resume-ai.js",
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "predev": "node --env-file-if-exists=.env src/start-local-postgres.js",
+    "dev": "node --watch --env-file-if-exists=.env src/server.js",
+    "migrate": "node --env-file-if-exists=.env src/migrate.js",
+    "migrate:mysql": "node --env-file-if-exists=.env src/migrate-mysql.js",
+    "migrate:documents": "node --env-file-if-exists=.env src/migrate-documents.js",
+    "transfer:mysql": "node --env-file-if-exists=.env src/transfer-mysql.js",
+    "verify:db": "node --env-file-if-exists=.env src/verify-db.js",
+    "create-hr": "node --env-file-if-exists=.env src/create-hr.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1173.0",
+    "@supabase/supabase-js": "2.119.2",
+    "busboy": "1.6.0",
+    "express": "^5.2.1",
+    "express-rate-limit": "^8.5.2",
+    "jose": "^6.2.18",
+    "mysql2": "^3.22.5",
+    "pg": "^8.23.1",
+    "word-extractor": "^1.0.4"
+  }
+}
