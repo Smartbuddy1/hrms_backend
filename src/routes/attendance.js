@@ -38,7 +38,8 @@ for (const module of ['leave', 'od']) {
     const requested = req.query.employee_id == null ? null : integer(req.query.employee_id, 'employee');
     if (requested) requireEmployeeAccess(req.user, requested);
     const employeeId = isHR(req.user) ? requested : req.user.employee_id;
-    if (employeeId && !(await rows('SELECT id FROM hrms.employees WHERE id = $1', [employeeId])).length) missing('Employee not found.');
+    if (employeeId && !(await rows(`SELECT e.id FROM hrms.employees e WHERE e.id=$1 AND NOT EXISTS
+      (SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete')`, [employeeId])).length) missing('Active employee not found.');
     const records = await employeeRecords(module, { employeeId, first, last });
     const [employee] = employeeId ? await rows('SELECT paid_leave_allowance, casual_leave_allowance FROM hrms.employees WHERE id=$1',[employeeId]) : [];
     const summary = employeeId ? (isLeave ? leaveSummary(records,year,employee.paid_leave_allowance,employee.casual_leave_allowance) : odSummary(records,year)) : null;
@@ -63,7 +64,8 @@ for (const module of ['leave', 'od']) {
       text(body.reason, 'Leave reason', { max: 3000 }), yesNo(body.approved_hr, 'HR approval'),
     );
     else values.push(text(body.site, 'OD site'));
-    if (!(await rows('SELECT id FROM hrms.employees WHERE id = $1', [employeeId])).length) missing('Employee not found.');
+    if (!(await rows(`SELECT e.id FROM hrms.employees e WHERE e.id=$1 AND NOT EXISTS
+      (SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete')`, [employeeId])).length) missing('Active employee not found.');
     if (recordId) {
       const assignments = columns.map((column, index) => column + ' = $' + (index + 1));
       const changed = await execute(`UPDATE hrms.${table} SET ${assignments.join(', ')} WHERE id = $${columns.length + 1}`, [...values, recordId]);

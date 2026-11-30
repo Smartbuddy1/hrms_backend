@@ -2,6 +2,26 @@
 
 The React frontend calls the Node.js/Express API over HTTP. The backend stores application data and private document bytes in PostgreSQL on Supabase. The six reference PDFs live in `docs/`. Use a current Node.js 22 or newer release.
 
+## Resume Matching AI service
+
+The FastAPI service lives in `backend/ai-service/` so it is included with the backend repository. It remains a separate Python process; Express calls it through `AI_SERVICE_URL` and `AI_SERVICE_TOKEN`.
+
+From the project root, create its environment and install dependencies:
+
+```powershell
+py -3 -m venv backend/ai-service/.venv
+backend/ai-service/.venv/Scripts/python.exe -m pip install -r backend/ai-service/requirements.txt
+```
+
+Download the model once, then start the service:
+
+```powershell
+backend/ai-service/.venv/Scripts/python.exe backend/ai-service/download_models.py
+npm.cmd --prefix backend run start:ai
+```
+
+On Linux/macOS use `python3 -m venv backend/ai-service/.venv` and `backend/ai-service/.venv/bin/python`. Git ignores `.venv/` and downloaded model files; source and `requirements.txt` are included.
+
 ## Configure the Supabase connection
 
 Run this from the project root. If you already have `backend/.env`, keep it and add the new settings from `.env.example`.

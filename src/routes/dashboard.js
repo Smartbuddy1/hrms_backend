@@ -18,13 +18,14 @@ dashboard.get('/', async (req, res) => {
 async function hrDashboard(connection, today) {
   const [monday, sunday] = weekContaining(today);
   const [counts] = await rows(`SELECT
-    (SELECT COUNT(*) FROM hrms.employees) AS employees,
+    (SELECT COUNT(*) FROM hrms.employees e WHERE NOT EXISTS (SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete')) AS employees,
     (SELECT COUNT(*) FROM hrms.medical_leave_requests WHERE status = 'Pending') AS pending_leave_requests,
     (SELECT COUNT(*) FROM hrms.candidates WHERE interview_date BETWEEN $1 AND $2) AS interviews,
     (SELECT COUNT(DISTINCT employee_id) FROM hrms.od_records
       WHERE approved_management = TRUE AND CAST($3 AS DATE) BETWEEN from_date AND to_date) AS on_site`,
   [monday, sunday, today], connection);
-  const employees = await rows('SELECT id, previous_employment, pf_applicable, esic_applicable FROM hrms.employees', [], connection);
+  const employees = await rows(`SELECT e.id,e.previous_employment,e.pf_applicable,e.esic_applicable FROM hrms.employees e WHERE NOT EXISTS
+    (SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete')`, [], connection);
   const documentTypes = await rows('SELECT DISTINCT employee_id, kind FROM hrms.private_files WHERE employee_id IS NOT NULL', [], connection);
   const byEmployee = Map.groupBy(documentTypes, file => file.employee_id);
   counts.pending = employees.reduce((total, employee) => total + checklistFor(employee, byEmployee.get(employee.id) || [])

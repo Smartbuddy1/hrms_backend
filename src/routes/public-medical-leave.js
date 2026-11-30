@@ -15,8 +15,9 @@ publicMedicalLeave.post('/employee',async(req,res)=>{
   const name=text(req.body?.name,'Employee full name').replace(/\s+/g,' ');
   if(name.length<3)throw new HttpError(400,'Enter the employee full name.');
   // Exact-name search only; no public directory or sensitive profile data.
-  const people=await rows(`SELECT id,full_name,department,designation FROM hrms.employees
-    WHERE lower(trim(full_name) COLLATE "default")=lower($1) ORDER BY id LIMIT 10`,[name]);
+  const people=await rows(`SELECT e.id,e.full_name,e.department,e.designation FROM hrms.employees e
+    WHERE lower(trim(e.full_name) COLLATE "default")=lower($1) AND NOT EXISTS
+    (SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete') ORDER BY e.id LIMIT 10`,[name]);
   res.json(people);
 });
 

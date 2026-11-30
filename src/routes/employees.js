@@ -82,7 +82,9 @@ function employeePayload(body, required) {
 }
 
 employees.get('/', async (req, res) => {
-  const records = await rows('SELECT id, employee_number, full_name, designation, department, joining_date, paid_leave_allowance, casual_leave_allowance FROM hrms.employees ORDER BY full_name, id');
+  const records = await rows(`SELECT e.id, e.employee_number, e.full_name, e.designation, e.department, e.joining_date, e.paid_leave_allowance, e.casual_leave_allowance,
+    EXISTS(SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete') AS resigned
+    FROM hrms.employees e ORDER BY resigned, e.full_name, e.id`);
   res.json(records);
 });
 

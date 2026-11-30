@@ -1,0 +1,14 @@
+{
+  "Java": ["java"], "Spring Boot": ["spring boot", "springboot"],
+  "Python": ["python"], "JavaScript": ["javascript", "js", "ecmascript"],
+  "React.js": ["react", "react.js", "reactjs"], "Node.js": ["node.js", "nodejs", "node js"],
+  "Express.js": ["express.js", "expressjs", "express js"],
+  "MySQL": ["mysql"], "PostgreSQL": ["postgresql", "postgres"], "SQL": ["sql"],
+  "REST API": ["rest api", "rest apis", "restful api", "restful apis"],
+  "HTML": ["html", "html5"], "CSS": ["css", "css3"], "Git": ["git"],
+  "AWS": ["aws", "amazon web services"], "Docker": ["docker"],
+  "TypeScript": ["typescript"], "FastAPI": ["fastapi"], "Django": ["django"],
+  "Excel": ["excel", "microsoft excel"], "Accounting": ["accounting"],
+  "Recruitment": ["recruitment", "recruiting"], "Payroll": ["payroll"],
+  "Sales": ["sales"], "Business Development": ["business development"]
+}
