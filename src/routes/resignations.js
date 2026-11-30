@@ -1,7 +1,7 @@
 ﻿import { Router } from 'express';
 import { execute, insertId, rows, transaction } from '../config/db.js';
 import { requireHR } from '../middleware/auth.js';
-import { choice, date, integer, invalid, missing } from '../utils/validation.js';
+import { choice, date, integer, invalid, missing, HttpError } from '../utils/validation.js';
 export const resignations = Router();
 resignations.use(requireHR);
 const statuses = ['Pending', 'In progress', 'Complete'];
@@ -14,6 +14,7 @@ resignations.get('/', async (req, res) => {
 resignations.post('/', async (req, res) => {
   const body = req.body || {};
   const employee = integer(body.employee_id, 'employee');
+  const editId = body.id == null ? null : integer(body.id, 'resignation');
   const recipient = integer(body.handover_to_id, 'handover recipient');
   if (recipient === employee) invalid('Select another employee for Handover to.');
   const received = date(body.received, 'Resignation received');
@@ -27,12 +28,14 @@ resignations.post('/', async (req, res) => {
     if (!people.some(person => person.id === employee)) missing('Employee not found.');
     const receiver = people.find(person => person.id === recipient);
     if (!receiver) invalid('Select a current employee for Handover to.');
-    const [existing] = await rows('SELECT id FROM hrms.resignations WHERE employee_id = $1 AND received = $2', [employee, received], connection);
-    if (existing) {
-      await execute('UPDATE hrms.resignations SET proposed = $1, confirmed = $2, handover = $3, assets = $4, handover_to_id = $5, handover_to_name = $6, updated_at = CURRENT_TIMESTAMP WHERE id = $7',
-        [proposed, confirmed, handover, assets, recipient, receiver.full_name, existing.id], connection);
-      return existing.id;
+    const existing = await rows('SELECT id FROM hrms.resignations WHERE employee_id = $1', [employee], connection);
+    if (editId != null) {
+      if (!existing.some(record => String(record.id) === String(editId))) missing('Resignation not found for this employee.');
+      await execute('UPDATE hrms.resignations SET proposed = $1, confirmed = $2, handover = $3, assets = $4, handover_to_id = $5, handover_to_name = $6, received = $8, updated_at = CURRENT_TIMESTAMP WHERE id = $7',
+        [proposed, confirmed, handover, assets, recipient, receiver.full_name, editId, received], connection);
+      return editId;
     }
+    if (existing.length) throw new HttpError(409, 'This employee already has a resignation. Use Load record to update it.');
     return insertId('INSERT INTO hrms.resignations (employee_id, received, proposed, confirmed, handover, assets, handover_to_id, handover_to_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
       [employee, received, proposed, confirmed, handover, assets, recipient, receiver.full_name], connection);
   });

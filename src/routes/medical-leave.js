@@ -5,7 +5,7 @@ import { choice, HttpError, missing } from '../utils/validation.js';
 import { validUuid } from '../services/resume-criteria.js';
 import { duration, leaveSummary, todayInIndia } from '../services/calendar.js';
 import { readObject } from '../services/s3.js';
-import { overlappingLeaves, canLinkMedicalLeave } from '../services/medical-leave-overlap.js';
+import { overlappingLeaves, uncoveredLeaveRanges } from '../services/medical-leave-overlap.js';
 
 export const medicalLeave = Router();
 medicalLeave.use(requireHR);
@@ -57,22 +57,28 @@ medicalLeave.post('/:id/review',requireHR,async(req,res)=>{
       if(req.body.approved_management!==true)throw new HttpError(400,'Record Management approval before approving medical leave.');
       const [employee]=await rows('SELECT id,paid_leave_allowance,casual_leave_allowance FROM hrms.employees WHERE id=$1 FOR UPDATE',[r.employee_id],c);
       const existing=await rows('SELECT * FROM hrms.leave_records WHERE employee_id=$1 FOR UPDATE',[r.employee_id],c);
-      const overlaps=overlappingLeaves(existing,r);
-      if(req.body.existing_leave_id!=null){
-        const linked=overlaps.find(x=>String(x.id)===String(req.body.existing_leave_id));
-        if(overlaps.length!==1||!linked||!canLinkMedicalLeave(linked,r,type))throw new HttpError(409,'The selected leave must be approved, cover every requested date, and match the leave type. Review the existing leave records.');
-        const attached=await rows('SELECT id FROM hrms.medical_leave_requests WHERE leave_record_id=$1',[linked.id],c);
-        if(attached.length)throw new HttpError(409,'This leave is already linked to another medical request. Review that request instead.');
-        leaveId=linked.id;
-        await event(r.id,req.user.id,'Linked to existing approved leave #'+leaveId+'; no additional leave days deducted.',c);
-      }else{
-      if(overlaps.length)throw new HttpError(409,'These dates are already recorded. Review the existing leave shown below and confirm linking, or correct the conflicting leave in Leave Records.');
-      const proposed={...r,leave_type:type,approved_management:true,approved_hr:true};
+      const covered=overlappingLeaves(existing,r).filter(x=>x.approved_management&&x.approved_hr);
+      const ranges=uncoveredLeaveRanges(existing,r);
+      const proposed=ranges.map(range=>({...range,leave_type:type,approved_management:true,approved_hr:true}));
       for(let year=Number(r.from_date.slice(0,4));year<=Number(r.to_date.slice(0,4));year++){
-        if(type==='CL'&&leaveSummary([...existing,proposed],year,employee.paid_leave_allowance,employee.casual_leave_allowance).balance.CL<0)throw new HttpError(409,'Insufficient CL balance for '+year+'.');
+        const before=leaveSummary(existing,year,employee.paid_leave_allowance,employee.casual_leave_allowance);
+        const after=leaveSummary([...existing,...proposed],year,employee.paid_leave_allowance,employee.casual_leave_allowance);
+        if(type==='CL'&&after.balance.CL<0&&after.used.CL>before.used.CL)throw new HttpError(409,'Insufficient CL balance for '+year+'.');
       }
-      leaveId=await insertId('INSERT INTO hrms.leave_records (employee_id,leave_type,application_date,from_date,to_date,reason,approved_management,approved_hr) VALUES ($1,$2,$3,$4,$5,$6,TRUE,TRUE)',[r.employee_id,type,todayInIndia(),r.from_date,r.to_date,'Medical urgency: '+r.reason],c);
+      const created=[];
+      for(const range of ranges){
+        const id=await insertId(`INSERT INTO hrms.leave_records
+          (employee_id,leave_type,application_date,from_date,to_date,reason,approved_management,approved_hr)
+          VALUES ($1,$2,$3,$4,$5,$6,TRUE,TRUE)
+          ON CONFLICT (employee_id,leave_type,from_date,to_date) DO UPDATE
+          SET approved_management=TRUE,approved_hr=TRUE`,
+          [r.employee_id,type,todayInIndia(),range.from_date,range.to_date,'Medical urgency: '+r.reason],c);
+        created.push(id);
       }
+      leaveId=created[0]??covered[0]?.id;
+      await event(r.id,req.user.id,'Approved. Existing leave records: '+(covered.map(x=>'#'+x.id).join(', ')||'none')+
+        '. New approved days: '+ranges.reduce((sum,x)=>sum+duration(x.from_date,x.to_date),0)+
+        '. Saved leave records: '+(created.map(id=>'#'+id).join(', ')||'none')+'. Previously approved days were not deducted again.',c);
     }
     await execute('UPDATE hrms.medical_leave_requests SET status=$1,leave_record_id=$2,reviewed_by=$3,reviewed_at=CURRENT_TIMESTAMP WHERE id=$4',[decision,leaveId,req.user.id,r.id],c);
     await event(r.id,req.user.id,decision==='Approved'&&!r.identity_verified?'Employee identity confirmed by HR; Approved':decision,c);

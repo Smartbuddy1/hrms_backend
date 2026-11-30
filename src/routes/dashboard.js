@@ -19,6 +19,7 @@ async function hrDashboard(connection, today) {
   const [monday, sunday] = weekContaining(today);
   const [counts] = await rows(`SELECT
     (SELECT COUNT(*) FROM hrms.employees) AS employees,
+    (SELECT COUNT(*) FROM hrms.medical_leave_requests WHERE status = 'Pending') AS pending_leave_requests,
     (SELECT COUNT(*) FROM hrms.candidates WHERE interview_date BETWEEN $1 AND $2) AS interviews,
     (SELECT COUNT(DISTINCT employee_id) FROM hrms.od_records
       WHERE approved_management = TRUE AND CAST($3 AS DATE) BETWEEN from_date AND to_date) AS on_site`,

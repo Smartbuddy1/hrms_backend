@@ -62,7 +62,7 @@ function employeePayload(body, required) {
   if (body.declaration !== true) invalid('Confirm the declaration before saving.');
   const marital = choice(body.marital_status, 'Marital status', ['Married', 'Unmarried'], required);
   return [
-    text(body.employee_number, 'Employee number', { max: 40 }),
+    text(body.employee_number, 'Employee ID', { max: 40 }),
     employeeFullName(body.full_name),
     text(body.designation, 'Designation', { max: 120 }),
     text(body.department, 'Department', { max: 120 }),
@@ -84,6 +84,12 @@ function employeePayload(body, required) {
 employees.get('/', async (req, res) => {
   const records = await rows('SELECT id, employee_number, full_name, designation, department, joining_date, paid_leave_allowance, casual_leave_allowance FROM hrms.employees ORDER BY full_name, id');
   res.json(records);
+});
+
+employees.get('/next-id', async (req, res) => {
+  const [record] = await rows(`SELECT (COALESCE(MAX(employee_number::NUMERIC), 0) + 1)::TEXT AS employee_number
+    FROM hrms.employees WHERE employee_number COLLATE "C" ~ '^[0-9]+$'`);
+  res.json(record);
 });
 
 employees.get('/:id', async (req, res) => {

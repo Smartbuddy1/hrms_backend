@@ -99,6 +99,8 @@ try {
     console.error('Could not start HRMS. Set AADHAAR_KEY in backend/.env. Use the existing key for existing employee data.');
   } else if (error.code === 'HRMS_JWT_SECRET') {
     console.error('Could not start HRMS. Set a 64-character hexadecimal JWT_SECRET in backend/.env.');
+  } else if (['CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID'].includes(error.code)) {
+    console.error('Could not start HRMS. The PostgreSQL TLS certificate has expired or is not yet valid. Renew the database certificate and update DATABASE_SSL_CA_FILE if needed. Keep TLS verification enabled.');
   } else if (error.code === 'ECONNREFUSED') {
     console.error('Could not start HRMS. The database configured in backend/.env refused the connection. Start that database, then restart the backend.');
   } else {

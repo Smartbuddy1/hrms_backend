@@ -3,7 +3,7 @@ import { execute, insertId, rows, saveInterviewFeedback, transaction } from '../
 import { queueObjectDeletion } from '../services/document-storage.js';
 import { requireHR } from '../middleware/auth.js';
 import { candidateFiles, checklistFor } from '../services/checklist.js';
-import { choice, date, email, integer, missing, mobile, text } from '../utils/validation.js';
+import { choice, date, email, integer, invalid, missing, text } from '../utils/validation.js';
 
 export const rejectionReasons = [
   'Lack of Technical Knowledge', 'Poor Communication Skills', 'Insufficient Experience',
@@ -38,8 +38,10 @@ recruitment.get('/:id', async (req, res) => {
 
 async function saveCandidate(req, res) {
   const body = req.body ?? {};
+  const phone = text(body.mobile, 'Mobile number', { max: 10 });
+  if (!/^[0-9]{10}$/.test(phone)) invalid('Enter exactly 10 digits for the mobile number.');
   const values = [
-    text(body.full_name, 'Candidate name'), mobile(body.mobile), email(body.email),
+    text(body.full_name, 'Candidate name'), phone, email(body.email),
     text(body.designation, 'Applied designation', { max: 120 }), text(body.department, 'Department', { max: 120 }),
     date(body.interview_date, 'Interview date'),
   ];

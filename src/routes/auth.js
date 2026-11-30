@@ -16,6 +16,12 @@ const loginLimit = rateLimit({
 
 auth.post('/login', loginLimit, async (req, res) => {
   if (!req.is('application/json')) throw new HttpError(415, 'Send login details as JSON.');
+  if (typeof req.body?.mobile !== 'string' || !/^\d{10}$/.test(req.body.mobile)) {
+    throw new HttpError(400, 'Enter exactly 10 digits for your mobile number.');
+  }
+  if (typeof req.body?.password !== 'string' || req.body.password.length < 6 || req.body.password.length > 128) {
+    throw new HttpError(400, 'Password must contain between 6 and 128 characters.');
+  }
   const [account] = await rows('SELECT id, employee_id, name, role, mobile, password_hash FROM hrms.users WHERE mobile = $1', [
     mobile(req.body?.mobile),
   ]);
