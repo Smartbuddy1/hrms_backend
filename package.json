@@ -17,10 +17,12 @@
     "transfer:mysql": "node --env-file-if-exists=.env src/transfer-mysql.js",
     "verify:db": "node --env-file-if-exists=.env src/verify-db.js",
     "create-hr": "node --env-file-if-exists=.env src/create-hr.js",
-    "test": "node --test"
+    "test": "node --test",
+    "transfer:uploads": "node --env-file-if-exists=.env src/transfer-uploads-s3.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1173.0",
+    "@aws-sdk/s3-request-presigner": "^3.1173.0",
     "@supabase/supabase-js": "2.119.2",
     "busboy": "1.6.0",
     "express": "^5.2.1",

@@ -9,13 +9,13 @@ PERSONAL = re.compile(r'\b(date of birth|dob|birth|gender|marital|religion|caste
 HEADINGS = re.compile(r'^(?:professional )?(skills|technical skills|experience|work experience|employment|professional experience|projects|project experience|education(?:al)?(?: background| qualifications?| details)?|academic(?:s| background| qualifications?| details)?|qualifications|summary|professional summary|certifications)\s*[:\-]?$', re.I)
 
 
-def professional_text(nlp, text):
+def professional_text(nlp, text, *, resume_header=True):
     """Drop personal-detail lines, contact details and detected names before embeddings."""
     lines = [line.strip() for line in text.splitlines() if line.strip() and not PERSONAL.search(line)]
     start = next((i for i, line in enumerate(lines) if HEADINGS.match(line)), None)
-    if start is not None:
+    if resume_header and start is not None:
         lines = lines[start:]
-    else:
+    elif resume_header:
         # No headings: exclude the contact/name header, if any, conservatively.
         lines = [line for line in lines if len(line.split()) >= 5 or re.search(r'\b(java|python|react|skills|experience|developer|degree|bachelor|master)\b', line, re.I)]
     clean = re.sub(r'\b[\w.+-]+@[\w.-]+\.[A-Za-z]+\b|https?://\S+|(?:\+?\d[\s()-]*){10,}', ' ', '\n'.join(lines))
@@ -90,7 +90,7 @@ def education(nlp, text, requirements):
             for pattern in patterns:
                 value = re.sub(pattern, canonical, value, flags=re.I)
         value = re.sub(r'\bcs\b', 'computer science', value, flags=re.I)
-        return re.sub(r'[^\w\s]', ' ', value.lower())
+        return ' '.join(re.findall(r'\w+', value.lower()))
     safe_lines = [line.strip() for line in text.splitlines() if not PERSONAL.search(line)]
     lines = sections('\n'.join(safe_lines), 'education|qualification|academic')
     degree_line = re.compile(r'\b(bachelor|master|diploma|doctorate|phd)\b', re.I)
@@ -101,6 +101,7 @@ def education(nlp, text, requirements):
     doc = nlp.make_doc(normalize('\n'.join(lines)))
     detected = sorted({nlp.vocab.strings[m[0]] for m in matcher(doc)})
     matched = []
+    partial_score = 0
     for requirement in requirements:
         key = requirement.strip().lower()
         alternatives = re.split(r'\s*/\s*|\s+or\s+', requirement, flags=re.I)
@@ -113,10 +114,23 @@ def education(nlp, text, requirements):
         criterion.add('criterion', [nlp.make_doc(normalize(alias)) for alias in aliases])
         if criterion(doc):
             matched.append(requirement)
+        else:
+            # Compare a degree and its specialization within the same entry.
+            for alternative in alternatives:
+                target = normalize(alternative)
+                for degree in degree_aliases:
+                    if not target.startswith(degree + ' '):
+                        continue
+                    subjects = set(target[len(degree):].split()) - {'in', 'of', 'and', 'with'}
+                    for line in lines:
+                        evidence = normalize(line)
+                        if re.search(r'\b' + degree + r'\b', evidence) and subjects:
+                            coverage = len(subjects.intersection(evidence.split())) / len(subjects)
+                            partial_score = max(partial_score, 50 + 40 * coverage)
     status = 'Not Configured' if not requirements else 'Unknown' if not lines or not detected and not matched else 'Known'
-    score = None if status != 'Known' else (100 if matched else 0)
+    score = None if status != 'Known' else (100 if matched else partial_score)
     return {'score': score, 'status': status, 'detected': detected, 'evidence': lines[:8], 'requirements': requirements,
-            'matched': matched, 'explanation': 'Configured education requirements are alternatives (any one). Only explicit degree phrases count; institutions, grades and graduation years are not ranked.'}
+            'matched': matched, 'explanation': 'Equivalent degree phrases match fully. For a specialized qualification, the same degree earns 50%, plus up to 40 percentage points for matching subject words in the same entry.'}
 
 
 def identify(nlp, text, criteria):
@@ -132,14 +146,20 @@ def identify(nlp, text, criteria):
 
 
 def semantic(model, nlp, text, description):
-    resume = professional_text(nlp, text)
-    job = professional_text(nlp, description)
+    # The worker passes the professional text already cleaned by identify().
+    resume = text.strip()
+    job = professional_text(nlp, description, resume_header=False)
     if len(job) < 20 or len(resume) < 20:
         raise ValueError('A meaningful professional resume and job description are required.')
     # Token-sized chunks prevent MiniLM silently truncating a long resume to its first 256 tokens.
     def chunks(value):
         tokens = model.tokenizer.encode(value, add_special_tokens=False)
-        return [model.tokenizer.decode(tokens[i:i+220]) for i in range(0, len(tokens), 180)][:100]
+        passages = []
+        for offset in range(0, len(tokens), 64):
+            passages.append(model.tokenizer.decode(tokens[offset:offset + 96]))
+            if offset + 96 >= len(tokens) or len(passages) == 100:
+                break
+        return passages
     r, j = chunks(resume), chunks(job)
     re = model.encode(r, normalize_embeddings=True, show_progress_bar=False)
     je = model.encode(j, normalize_embeddings=True, show_progress_bar=False)

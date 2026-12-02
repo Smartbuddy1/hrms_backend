@@ -6,7 +6,7 @@ import { requireHR } from '../middleware/auth.js';
 import { HttpError, text, integer, choice, missing } from '../utils/validation.js';
 import { criteriaSnapshot, validUuid } from '../services/resume-criteria.js';
 import { parseMatchingUpload } from '../services/resume-upload.js';
-import { assertResumeBucket, putResume, signedResume } from '../services/resume-storage.js';
+import { newResumePath, assertResumeBucket, putResume, signedResume } from '../services/resume-storage.js';
 import { callAI } from '../services/resume-ai.js';
 
 export const resumeMatching = Router();
@@ -104,7 +104,7 @@ resumeMatching.post('/analyze', limited, async (req,res) => {
   }
   await assertResumeBucket();
   await callAI('/health');
-  const path = `matching/${id}.${file.extension}`;
+  const path = newResumePath(id, file.extension);
   const inserted = await execute(`INSERT INTO hrms.resume_matching_results
     (id,candidate_id,candidate_name,position_id,criteria_snapshot,resume_storage_path,resume_filename,resume_mime,resume_sha256,request_hash,created_by,stage)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'uploading') ON CONFLICT DO NOTHING`,

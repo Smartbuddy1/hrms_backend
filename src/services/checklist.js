@@ -1,5 +1,5 @@
 export const documents = [
-  { kind: 'resume', label: 'Employee résumé', max: 1, requirement: 'required' },
+  { kind: 'resume', label: 'Employee Resume', max: 1, requirement: 'required' },
   { kind: 'aadhaar', label: 'Aadhaar card', max: 1, requirement: 'required' },
   { kind: 'pan', label: 'PAN card', max: 1, requirement: 'required' },
   { kind: 'driving_licence', label: 'Driving licence', max: 1 },
