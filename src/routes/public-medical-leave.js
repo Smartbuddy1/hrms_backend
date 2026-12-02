@@ -8,6 +8,7 @@ import { validUuid } from '../services/resume-criteria.js';
 import { duration } from '../services/calendar.js';
 import { validateFile } from '../services/uploads.js';
 import { storeDocument } from '../services/document-storage.js';
+import { requireActiveEmployee } from '../services/employee-status.js';
 
 export const publicMedicalLeave=Router();
 publicMedicalLeave.use(rateLimit({windowMs:15*60000,limit:30,message:{message:'Too many requests. Please try again in 15 minutes.'}}));
@@ -54,6 +55,7 @@ publicMedicalLeave.post('/submit',rateLimit({windowMs:60*60000,limit:10,message:
     if(!person||person.full_name!==name)missing('Employee details changed. Find the employee again.');
     const [prior]=await rows('SELECT submission_hash FROM hrms.medical_leave_requests WHERE id=$1',[id],c);
     if(prior){if(prior.submission_hash!==digest)throw new HttpError(409,'This request was already submitted with different details. Start a new form.');return null;}
+    await requireActiveEmployee(employee, c, 'This employee has completed their exit. A new leave request cannot be submitted.');
     await execute(`INSERT INTO hrms.medical_leave_requests
       (id,employee_id,from_date,to_date,reason,remarks,status,submitted_at,report_object_key,report_name,report_mime,submission_hash,identity_verified)
       VALUES ($1,$2,$3,$4,$5,$6,'Pending',CURRENT_TIMESTAMP,$7,$8,$9,$10,FALSE)`,[id,employee,from,to,reason,remarks,key,file.file_name,file.mime_type,digest],c);

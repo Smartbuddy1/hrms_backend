@@ -5,6 +5,7 @@ import { choice, HttpError, missing } from '../utils/validation.js';
 import { validUuid } from '../services/resume-criteria.js';
 import { duration, leaveSummary, todayInIndia } from '../services/calendar.js';
 import { readObject } from '../services/s3.js';
+import { requireActiveEmployee } from '../services/employee-status.js';
 import { overlappingLeaves, uncoveredLeaveRanges } from '../services/medical-leave-overlap.js';
 
 export const medicalLeave = Router();
@@ -56,6 +57,7 @@ medicalLeave.post('/:id/review',requireHR,async(req,res)=>{
       const type=choice(req.body.leave_type,'leave type',['CL','PL']);
       if(req.body.approved_management!==true)throw new HttpError(400,'Record Management approval before approving medical leave.');
       const [employee]=await rows('SELECT id,paid_leave_allowance,casual_leave_allowance FROM hrms.employees WHERE id=$1 FOR UPDATE',[r.employee_id],c);
+      await requireActiveEmployee(r.employee_id, c, 'This employee has completed their exit. Reject or close this request.');
       const existing=await rows('SELECT * FROM hrms.leave_records WHERE employee_id=$1 FOR UPDATE',[r.employee_id],c);
       const covered=overlappingLeaves(existing,r).filter(x=>x.approved_management&&x.approved_hr);
       const differentType=covered.find(x=>x.leave_type!==type);

@@ -1,6 +1,7 @@
 ﻿import { Router } from 'express';
 import { execute, insertId, rows, transaction } from '../config/db.js';
 import { requireHR } from '../middleware/auth.js';
+import { requireActiveEmployee } from '../services/employee-status.js';
 import { choice, date, integer, invalid, missing, HttpError } from '../utils/validation.js';
 export const resignations = Router();
 resignations.use(requireHR);
@@ -28,6 +29,7 @@ resignations.post('/', async (req, res) => {
     if (!people.some(person => person.id === employee)) missing('Employee not found.');
     const receiver = people.find(person => person.id === recipient);
     if (!receiver) invalid('Select a current employee for Handover to.');
+    await requireActiveEmployee(recipient, connection, 'This handover recipient has completed their exit. Select a current employee.');
     const existing = await rows('SELECT id FROM hrms.resignations WHERE employee_id = $1', [employee], connection);
     if (editId != null) {
       if (!existing.some(record => String(record.id) === String(editId))) missing('Resignation not found for this employee.');
