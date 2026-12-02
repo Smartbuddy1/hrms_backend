@@ -1,3 +1,4 @@
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { createHash, randomUUID } from 'node:crypto';
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { HttpError } from '../utils/validation.js';
@@ -92,4 +93,10 @@ export async function removeObject(key) {
     return;
   }
   await run(key, (object, client, options) => client.send(new DeleteObjectCommand(object), options));
+}
+
+export function signedDocumentUrl(key, download) {
+  return run(key, (object, client) => getSignedUrl(client, new GetObjectCommand({
+    ...object, ResponseContentDisposition: download ? 'attachment' : 'inline',
+  }), { expiresIn: 60 }));
 }

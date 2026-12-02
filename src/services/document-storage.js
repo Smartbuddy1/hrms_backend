@@ -42,7 +42,8 @@ export async function drainObjectCleanup() {
       if (!pending) return false;
       const key = pending.object_key;
       const [referenced] = await rows(`SELECT 1 FROM hrms.private_files WHERE object_key=$1
-        UNION ALL SELECT 1 FROM hrms.medical_leave_requests WHERE report_object_key=$1 LIMIT 1`, [key], connection);
+        UNION ALL SELECT 1 FROM hrms.medical_leave_requests WHERE report_object_key=$1
+        UNION ALL SELECT 1 FROM hrms.resume_matching_results WHERE resume_storage_path=$1 LIMIT 1`, [key], connection);
       if (!referenced) {
         try {
           await removeObject(key);
