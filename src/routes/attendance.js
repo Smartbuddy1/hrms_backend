@@ -1,8 +1,8 @@
 import { Router } from 'express';
-import { execute, insertId, placeholders, rows } from '../config/db.js';
+import { execute, insertId, placeholders, rows, transaction } from '../config/db.js';
 import { isHR, requireEmployeeAccess, requireHR } from '../middleware/auth.js';
 import { duration, leaveSummary, monthBounds, odSummary, todayInIndia } from '../services/calendar.js';
-import { choice, date, dateRange, integer, missing, text, yesNo } from '../utils/validation.js';
+import { choice, date, dateRange, HttpError, integer, missing, text, yesNo } from '../utils/validation.js';
 
 export const attendance = Router();
 
@@ -64,16 +64,37 @@ for (const module of ['leave', 'od']) {
       text(body.reason, 'Leave reason', { max: 3000 }), yesNo(body.approved_hr, 'HR approval'),
     );
     else values.push(text(body.site, 'OD site'));
-    if (!(await rows(`SELECT e.id FROM hrms.employees e WHERE e.id=$1 AND NOT EXISTS
-      (SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete')`, [employeeId])).length) missing('Active employee not found.');
-    if (recordId) {
-      const assignments = columns.map((column, index) => column + ' = $' + (index + 1));
-      const changed = await execute(`UPDATE hrms.${table} SET ${assignments.join(', ')} WHERE id = $${columns.length + 1}`, [...values, recordId]);
-      if (!changed) missing('Record not found.');
-      return res.json({ id: recordId, days: duration(from, to) });
-    }
-    const id = await insertId(`INSERT INTO hrms.${table} (${columns.join(', ')}) VALUES (${placeholders(columns.length).join(', ')})`, values);
-    res.status(201).json({ id, days: duration(from, to) });
+    const id = await transaction(async connection => {
+      // Serialize leave writes for this employee so simultaneous submissions cannot
+      // both pass the overlap check and double-count the same calendar days.
+      if (!(await rows(`SELECT e.id FROM hrms.employees e WHERE e.id=$1 AND NOT EXISTS
+        (SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete') FOR UPDATE`,
+      [employeeId], connection)).length) missing('Active employee not found.');
+
+      if (recordId && !(await rows(`SELECT id FROM hrms.${table} WHERE id=$1 FOR UPDATE`, [recordId], connection)).length) {
+        missing('Record not found.');
+      }
+
+      if (isLeave) {
+        const overlapValues = [employeeId, to, from];
+        const excludeCurrent = recordId ? ` AND id <> $${overlapValues.push(recordId)}` : '';
+        const [overlap] = await rows(`SELECT id FROM hrms.leave_records
+          WHERE employee_id=$1 AND from_date <= $2 AND to_date >= $3${excludeCurrent}
+          ORDER BY from_date, id LIMIT 1`, overlapValues, connection);
+        if (overlap) {
+          throw new HttpError(409, `These dates overlap leave record #${overlap.id}. Edit the existing record instead of adding overlapping leave.`);
+        }
+      }
+
+      if (recordId) {
+        const assignments = columns.map((column, index) => column + ' = $' + (index + 1));
+        await execute(`UPDATE hrms.${table} SET ${assignments.join(', ')} WHERE id = $${columns.length + 1}`,
+          [...values, recordId], connection);
+        return recordId;
+      }
+      return insertId(`INSERT INTO hrms.${table} (${columns.join(', ')}) VALUES (${placeholders(columns.length).join(', ')})`, values, connection);
+    });
+    res.status(recordId ? 200 : 201).json({ id, days: duration(from, to) });
   }
 
   attendance.post('/' + module, requireHR, save);

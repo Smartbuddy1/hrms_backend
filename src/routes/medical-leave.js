@@ -58,6 +58,12 @@ medicalLeave.post('/:id/review',requireHR,async(req,res)=>{
       const [employee]=await rows('SELECT id,paid_leave_allowance,casual_leave_allowance FROM hrms.employees WHERE id=$1 FOR UPDATE',[r.employee_id],c);
       const existing=await rows('SELECT * FROM hrms.leave_records WHERE employee_id=$1 FOR UPDATE',[r.employee_id],c);
       const covered=overlappingLeaves(existing,r).filter(x=>x.approved_management&&x.approved_hr);
+      const differentType=covered.find(x=>x.leave_type!==type);
+      if(differentType){
+        const existingType=differentType.leave_type==='PL'?'Paid Leave':'Casual Leave';
+        const selectedType=type==='PL'?'Paid Leave':'Casual Leave';
+        throw new HttpError(409,`Approved leave #${differentType.id} overlapping these dates is ${existingType}. Select ${existingType} or correct the existing leave record before approving this ${selectedType} request.`);
+      }
       const ranges=uncoveredLeaveRanges(existing,r);
       const proposed=ranges.map(range=>({...range,leave_type:type,approved_management:true,approved_hr:true}));
       for(let year=Number(r.from_date.slice(0,4));year<=Number(r.to_date.slice(0,4));year++){
