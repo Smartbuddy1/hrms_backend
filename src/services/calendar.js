@@ -58,9 +58,19 @@ export function leaveSummary(records, year, paidAllowance = allowance, casualAll
 }
 
 export function odSummary(records, year) {
+  const visits = [...records].sort((a, b) => a.from_date.localeCompare(b.from_date));
+  const ranges = [];
+  for (const visit of visits) {
+    const previous = ranges.at(-1);
+    if (previous && visit.from_date <= previous.to_date) {
+      if (visit.to_date > previous.to_date) previous.to_date = visit.to_date;
+    } else {
+      ranges.push({ from_date: visit.from_date, to_date: visit.to_date });
+    }
+  }
   const months = Array.from({ length: 12 }, (_, index) => {
     const bounds = monthBounds(year, index);
-    return { month: index + 1, days: records.reduce((sum, record) => sum + overlappingDays(record, ...bounds), 0) };
+    return { month: index + 1, days: ranges.reduce((sum, record) => sum + overlappingDays(record, ...bounds), 0) };
   });
   return { year, months, total: months.reduce((sum, month) => sum + month.days, 0) };
 }
