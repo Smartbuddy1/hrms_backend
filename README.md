@@ -134,6 +134,10 @@ if (-not (Select-String -LiteralPath .env -Pattern '^JWT_SECRET=[a-fA-F0-9]{64}$
 
 Login sets an eight-hour JWT in an HttpOnly cookie. Existing accounts sign in with their saved password. Sign in again when upgrading from the old opaque sessions. The backend verifies the token and the active database session on each request, so logout and password changes revoke access. Deploy behind HTTPS with `SESSION_SECURE=true`.
 
+For a frontend calling an API on a different site (for example, Vercel and a separate API host), configure the backend with `SESSION_SAME_SITE=none` and `FRONTEND_ORIGINS=https://your-frontend.vercel.app`. Use the exact frontend origin, without a path or trailing slash. Set `VITE_HRMS_API_URL=https://your-api.example/api` in the frontend build environment. Replace both example hosts, restart the backend, rebuild the frontend and sign in again. This mode issues a host-only, partitioned, Secure session cookie on login and clears it with the same attributes on logout.
+
+For local HTTP or a same-site deployment, keep `SESSION_SAME_SITE=lax`. If browser policy blocks cross-site storage, proxy `/api` through the frontend host and build with `VITE_HRMS_API_URL=/api`. Place that proxy rule before the SPA fallback.
+
 Set `S3_BUCKET` and `AWS_REGION` in `backend/.env` to the private bucket and its region. `S3_KEY_PREFIX` defaults to `aarya-hrms`. Use the backend's AWS execution role, IAM Identity Center profile, or an SDK-supported environment credential provider. Grant `s3:GetObject`, `s3:PutObject`, and `s3:DeleteObject` on `arn:aws:s3:::<bucket>/<prefix>/*`. Enable S3 Block Public Access, use bucket-owner-enforced ownership, and keep bucket encryption enabled. The backend does not send bucket URLs or credentials to React. Keep the bucket and prefix stable after uploading. If bucket versioning is enabled, configure a noncurrent-version lifecycle for replaced or deleted documents to match your retention policy.
 
 From `backend/`, apply the schema, review the existing document inventory, and migrate once the intended private bucket is configured:

@@ -1,15 +1,12 @@
 import { rows } from '../config/db.js';
+import { sessionCookieOptions } from '../config/session-cookie.js';
 import { HttpError } from '../utils/validation.js';
 import { hashToken } from '../services/credentials.js';
 import { verifySessionJwt } from '../services/session-jwt.js';
 
-export const cookieName = 'aarya_hrms_session';
-export const cookieOptions = {
-  httpOnly: true,
-  sameSite: 'lax',
-  secure: process.env.NODE_ENV === 'production' || process.env.SESSION_SECURE === 'true',
-  path: '/api',
-};
+export const cookieOptions = sessionCookieOptions(process.env);
+// An older unpartitioned cookie can coexist with a partitioned cookie in the browser.
+export const cookieName = cookieOptions.partitioned ? '__Secure-aarya_hrms_session' : 'aarya_hrms_session';
 
 export async function sessionToken(req) {
   const cookie = req.headers.cookie?.split(';').map(part => part.trim()).find(part => part.startsWith(cookieName + '='));
