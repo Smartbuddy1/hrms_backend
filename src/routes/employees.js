@@ -60,7 +60,7 @@ function decryptAadhaar(value) {
 
 function employeePayload(body, required) {
   if (body.declaration !== true) invalid('Confirm the declaration before saving.');
-  const marital = choice(body.marital_status, 'Marital status', ['Married', 'Unmarried'], required);
+  const marital = choice(body.marital_status, 'Marital status', ['Married', 'Unmarried'], false);
   return [
     text(body.employee_number, 'Employee ID', { max: 40 }),
     employeeFullName(body.full_name),
@@ -68,12 +68,12 @@ function employeePayload(body, required) {
     text(body.department, 'Department', { max: 120 }),
     date(body.joining_date, 'Joining date'),
     employeeDigits(body.mobile, 10, 'Mobile number'),
-    employeeDigits(body.emergency_contact, 10, 'Emergency contact number', required),
-    email(body.email, required),
+    employeeDigits(body.emergency_contact, 10, 'Emergency contact number', false),
+    email(body.email, false),
     text(body.current_address, 'Current address', { required, max: 2000 }),
     text(body.permanent_address, 'Permanent address', { required, max: 2000 }),
-    text(body.father_name, "Father's name", { required }),
-    text(body.mother_name, "Mother's name", { required }),
+    text(body.father_name, "Father's name", { required: false }),
+    text(body.mother_name, "Mother's name", { required: false }),
     marital,
     marital === 'Married' ? text(body.spouse_name, 'Spouse name', { required }) : null,
     encryptAadhaar(body.aadhaar_number, required),
