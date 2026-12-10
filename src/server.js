@@ -5,6 +5,7 @@ import { auth } from './routes/auth.js';
 import { attendance } from './routes/attendance.js';
 import { dashboard } from './routes/dashboard.js';
 import { employees, validateEmployeeConfiguration } from './routes/employees.js';
+import { organizationSettings } from './routes/organization-settings.js';
 import { files } from './routes/files.js';
 import { recruitment } from './routes/recruitment.js';
 import { resignations } from './routes/resignations.js';
@@ -56,6 +57,7 @@ app.get('/api/profile', async (req, res) => {
 });
 app.use('/api/dashboard', dashboard);
 app.use('/api/employees', employees);
+app.use('/api/settings/organization', organizationSettings);
 app.use('/api/recruitment', recruitment);
 app.use('/api/resignations', resignations);
 app.use('/api/resume-matching', resumeMatching);

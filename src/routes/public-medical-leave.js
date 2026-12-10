@@ -13,12 +13,12 @@ import { requireActiveEmployee } from '../services/employee-status.js';
 export const publicMedicalLeave=Router();
 publicMedicalLeave.use(rateLimit({windowMs:15*60000,limit:30,message:{message:'Too many requests. Please try again in 15 minutes.'}}));
 publicMedicalLeave.post('/employee',async(req,res)=>{
-  const name=text(req.body?.name,'Employee full name').replace(/\s+/g,' ');
-  if(name.length<3)throw new HttpError(400,'Enter the employee full name.');
-  // Exact-name search only; no public directory or sensitive profile data.
+  const name=text(req.body?.name,'Employee name').replace(/\s+/g,' ');
   const people=await rows(`SELECT e.id,e.full_name,e.department,e.designation FROM hrms.employees e
-    WHERE lower(trim(e.full_name) COLLATE "default")=lower($1) AND NOT EXISTS
-    (SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete') ORDER BY e.id LIMIT 10`,[name]);
+    WHERE strpos(' ' || regexp_replace(lower(e.full_name COLLATE "default"), '[[:space:]]+', ' ', 'g') || ' ',
+                 ' ' || lower($1) || ' ') > 0 AND NOT EXISTS
+    (SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete')
+    ORDER BY e.full_name, e.id`,[name]);
   res.json(people);
 });
 

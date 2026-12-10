@@ -3,6 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { execute, insertId, placeholders, rows, transaction } from '../config/db.js';
 import { requireHR } from '../middleware/auth.js';
 import { hashPassword } from '../services/credentials.js';
+import { todayInIndia } from '../services/calendar.js';
 import { queueObjectDeletion } from '../services/document-storage.js';
 import { checked, choice, date, email, employeeFullName, integer, invalid, missing, text } from '../utils/validation.js';
 
@@ -13,6 +14,11 @@ const detailFields = `employee_number, full_name, designation, department, joini
   email, current_address, permanent_address, father_name, mother_name, marital_status, spouse_name,
   aadhaar_encrypted, declaration`.split(',').map(field => field.trim());
 const optionalFields = {
+  birth_date: value => {
+    const birthDate = date(value, 'Birth date');
+    if (birthDate > todayInIndia()) invalid('Birth date cannot be in the future.');
+    return birthDate;
+  },
   casual_leave_allowance: value => integer(value,'annual casual leave allowance',{min:0,max:366}),
   paid_leave_allowance: value => integer(value,'annual paid leave allowance',{min:0,max:366}),
   signature_date: value => date(value, 'Signature date', false),
@@ -58,16 +64,17 @@ function decryptAadhaar(value) {
   return Buffer.concat([decipher.update(value.subarray(28)), decipher.final()]).toString('utf8');
 }
 
-function employeePayload(body, required) {
-  if (body.declaration !== true) invalid('Confirm the declaration before saving.');
+function employeePayload(body, creating, worker) {
+  const required = creating && !worker;
+  if (!worker && body.declaration !== true) invalid('Confirm the declaration before saving.');
   const marital = choice(body.marital_status, 'Marital status', ['Married', 'Unmarried'], false);
   return [
-    text(body.employee_number, 'Employee ID', { max: 40 }),
-    employeeFullName(body.full_name),
-    text(body.designation, 'Designation', { max: 120 }),
-    text(body.department, 'Department', { max: 120 }),
-    date(body.joining_date, 'Joining date'),
-    employeeDigits(body.mobile, 10, 'Mobile number'),
+    text(body.employee_number, 'Employee ID', { max: 40, required: !worker }),
+    employeeFullName(body.full_name, !worker),
+    text(body.designation, 'Designation', { max: 120, required: !worker }),
+    text(body.department, 'Department', { max: 120, required: !worker }),
+    date(body.joining_date, 'Joining date', !worker),
+    employeeDigits(body.mobile, 10, 'Mobile number', !worker),
     employeeDigits(body.emergency_contact, 10, 'Emergency contact number', false),
     email(body.email, false),
     text(body.current_address, 'Current address', { required, max: 2000 }),
@@ -77,12 +84,12 @@ function employeePayload(body, required) {
     marital,
     marital === 'Married' ? text(body.spouse_name, 'Spouse name', { required }) : null,
     encryptAadhaar(body.aadhaar_number, required),
-    body.declaration,
+    checked(body.declaration, 'Declaration'),
   ];
 }
 
 employees.get('/', async (req, res) => {
-  const records = await rows(`SELECT e.id, e.employee_number, e.full_name, e.designation, e.department, e.joining_date, e.paid_leave_allowance, e.casual_leave_allowance,
+  const records = await rows(`SELECT e.id, e.record_type, e.employee_number, e.full_name, e.designation, e.department, e.joining_date, e.paid_leave_allowance, e.casual_leave_allowance,
     EXISTS(SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete') AS resigned
     FROM hrms.employees e ORDER BY resigned, e.full_name, e.id`);
   res.json(records);
@@ -95,7 +102,7 @@ employees.get('/next-id', async (req, res) => {
 });
 
 employees.get('/:id', async (req, res) => {
-  const [record] = await rows(`SELECT e.id, e.${fields.join(', e.')}, (u.id IS NOT NULL) AS has_login
+  const [record] = await rows(`SELECT e.id, e.record_type, e.${fields.join(', e.')}, (u.id IS NOT NULL) AS has_login
     FROM hrms.employees e LEFT JOIN hrms.users u ON u.employee_id = e.id WHERE e.id = $1`, [integer(req.params.id, 'employee')]);
   if (!record) missing('Employee not found.');
   const { aadhaar_encrypted, ...profile } = record;
@@ -105,22 +112,40 @@ employees.get('/:id', async (req, res) => {
 async function saveEmployee(req, res) {
   const id = req.params.id ? integer(req.params.id, 'employee') : null;
   const body = req.body ?? {};
-  const submittedOptions = Object.entries(optionalFields).filter(([field]) => Object.hasOwn(body, field));
-  const writeFields = [...detailFields, ...submittedOptions.map(([field]) => field)];
-  const values = [...employeePayload(body, id === null), ...submittedOptions.map(([field, parse]) => parse(body[field]))];
-  const [ , name, , , , phone] = values;
   const passwordHash = body.password == null || body.password === '' ? null : await hashPassword(body.password);
   const employeeId = await transaction(async connection => {
     let savedId = id;
+    let recordType = body.record_type ?? 'Employee';
     if (id) {
-      if (!(await rows('SELECT id FROM hrms.employees WHERE id = $1 FOR UPDATE', [id], connection)).length) missing('Employee not found.');
+      const [person] = await rows('SELECT record_type FROM hrms.employees WHERE id = $1 FOR UPDATE', [id], connection);
+      if (!person) missing('Employee not found.');
+      if (body.record_type !== undefined && body.record_type !== person.record_type) invalid('Record type cannot be changed.');
+      recordType = person.record_type;
+    }
+    choice(recordType, 'Record type', ['Employee', 'Worker', 'Intern']);
+    const worker = recordType === 'Worker';
+    const options = Object.entries(optionalFields).filter(([field]) =>
+      Object.hasOwn(body, field) || (!worker && id === null && field === 'birth_date'));
+    const writeFields = [...detailFields, ...options.map(([field]) => field)];
+    const values = employeePayload(body, id === null, worker);
+    const [ , name, , , , phone] = values;
+    for (const [field, parse] of options) {
+      const value = body[field];
+      if (worker && (value == null || value === '') && field === 'birth_date') values.push(null);
+      else if (worker && (value == null || value === '') && ['paid_leave_allowance', 'casual_leave_allowance'].includes(field)) values.push(6);
+      else values.push(parse(value));
+    }
+    if (id) {
       const assignments = writeFields.map((field, index) => field + ' = $' + (index + 1));
       await execute(`UPDATE hrms.employees SET ${assignments.join(', ')} WHERE id = $${writeFields.length + 1}`, [...values, id], connection);
     } else {
+      writeFields.push('record_type');
+      values.push(recordType);
       savedId = await insertId(`INSERT INTO hrms.employees (${writeFields.join(', ')}) VALUES (${placeholders(writeFields.length).join(', ')})`,
         values, connection);
     }
     const [account] = await rows('SELECT id, mobile FROM hrms.users WHERE employee_id = $1', [savedId], connection);
+    if ((account || passwordHash) && (!name || !phone)) invalid('A login account requires a name and mobile number.');
     if (account) {
       await execute('UPDATE hrms.users SET mobile = $1, name = $2, password_hash = COALESCE($3, password_hash) WHERE id = $4',
         [phone, name, passwordHash, account.id], connection);

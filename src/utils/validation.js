@@ -47,8 +47,9 @@ export function email(value, required = true) {
   return input;
 }
 
-export function employeeFullName(value) {
-  const name = text(value, 'Full name');
+export function employeeFullName(value, required = true) {
+  const name = text(value, 'Full name', { required });
+  if (name === null) return null;
   const words = name.split(/\s+/u);
   if (words.length !== 3 || words.some(word => !/^[\p{L}\p{M}]+(?:['’.-][\p{L}\p{M}]+)*\.?$/u.test(word))) {
     invalid('Enter exactly 3 name words using letters (first, middle and last name).');

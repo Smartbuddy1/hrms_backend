@@ -18,34 +18,43 @@ dashboard.get('/', async (req, res) => {
 async function hrDashboard(connection, today) {
   const [monday, sunday] = weekContaining(today);
   const [counts] = await rows(`SELECT
-    (SELECT COUNT(*) FROM hrms.employees e WHERE NOT EXISTS (SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete')) AS employees,
+    (SELECT COUNT(*) FROM hrms.employees e WHERE e.record_type='Employee' AND NOT EXISTS (SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete')) AS employees,
+    (SELECT COUNT(*) FROM hrms.employees e WHERE e.record_type='Worker' AND NOT EXISTS (SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete')) AS workers,
+    (SELECT COUNT(*) FROM hrms.employees e WHERE e.record_type='Intern' AND NOT EXISTS (SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete')) AS interns,
     (SELECT COUNT(*) FROM hrms.medical_leave_requests WHERE status = 'Pending') AS pending_leave_requests,
     (SELECT COUNT(*) FROM hrms.candidates WHERE interview_date BETWEEN $1 AND $2) AS interviews,
     (SELECT COUNT(DISTINCT employee_id) FROM hrms.od_records
       WHERE approved_management = TRUE AND CAST($3 AS DATE) BETWEEN from_date AND to_date) AS on_site`,
   [monday, sunday, today], connection);
-  const employees = await rows(`SELECT e.id,e.previous_employment,e.pf_applicable,e.esic_applicable FROM hrms.employees e WHERE NOT EXISTS
-    (SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete')`, [], connection);
+  const employees = await rows(`SELECT e.id,e.full_name,e.previous_employment,e.pf_applicable,e.esic_applicable,
+    (EXTRACT(MONTH FROM e.birth_date) = EXTRACT(MONTH FROM CAST($1 AS DATE))
+     AND EXTRACT(DAY FROM e.birth_date) = EXTRACT(DAY FROM CAST($1 AS DATE))) AS birthday_today
+    FROM hrms.employees e WHERE NOT EXISTS
+    (SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete')
+    ORDER BY e.full_name, e.id`, [today], connection);
+  const birthdays = employees.filter(employee => employee.birthday_today).map(({ id, full_name }) => ({ id, full_name }));
   const documentTypes = await rows('SELECT DISTINCT employee_id, kind FROM hrms.private_files WHERE employee_id IS NOT NULL', [], connection);
   const byEmployee = Map.groupBy(documentTypes, file => file.employee_id);
   counts.pending = employees.reduce((total, employee) => total + checklistFor(employee, byEmployee.get(employee.id) || [])
     .filter(item => item.required && item.status === 'Pending').length, 0);
   const recent = await rows(`SELECT * FROM (
-      SELECT c.created_at AS activity_at, c.full_name, 'Recruitment' AS module, 'Interview scheduled' AS activity, c.id AS subject_id
+      SELECT c.created_at AS activity_at, c.full_name, 'Recruitment' AS module, 'Interview scheduled' AS activity, c.id AS subject_id, NULL::TEXT AS record_type
         FROM hrms.candidates c
       UNION ALL
-      SELECT p.uploaded_at, e.full_name, 'Onboarding', 'Document uploaded', e.id
+      SELECT p.uploaded_at, e.full_name, 'Onboarding', 'Document uploaded', e.id, e.record_type
         FROM hrms.private_files p JOIN hrms.employees e ON e.id = p.employee_id WHERE p.kind NOT IN ('photo', 'signature')
       UNION ALL
-      SELECT e.created_at, e.full_name, 'Employee Master', 'Employee added', e.id FROM hrms.employees e
+      SELECT e.created_at, COALESCE(e.full_name, e.record_type || ' #' || e.id), 'Employee Master',
+        CASE e.record_type WHEN 'Worker' THEN 'Worker added' WHEN 'Intern' THEN 'Intern added' ELSE 'Employee added' END,
+        e.id, e.record_type FROM hrms.employees e
       UNION ALL
-      SELECT l.updated_at, e.full_name, 'Leave Management', CONCAT(l.leave_type, ' leave recorded'), e.id
+      SELECT l.updated_at, COALESCE(e.full_name, e.record_type || ' #' || e.id), 'Leave Management', CONCAT(l.leave_type, ' leave recorded'), e.id, e.record_type
         FROM hrms.leave_records l JOIN hrms.employees e ON e.id = l.employee_id
       UNION ALL
-      SELECT o.updated_at, e.full_name, 'Outdoor Duty', 'Site visit recorded', e.id
+      SELECT o.updated_at, COALESCE(e.full_name, e.record_type || ' #' || e.id), 'Outdoor Duty', 'Site visit recorded', e.id, e.record_type
         FROM hrms.od_records o JOIN hrms.employees e ON e.id = o.employee_id
     ) AS activity_log ORDER BY activity_at DESC, subject_id DESC, module LIMIT 6`, [], connection);
-  return { counts, recent };
+  return { counts, recent, birthdays };
 }
 
 async function employeeDashboard(connection, today, employeeId) {
