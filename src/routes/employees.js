@@ -124,15 +124,17 @@ async function saveEmployee(req, res) {
     }
     choice(recordType, 'Record type', ['Employee', 'Worker', 'Intern']);
     const worker = recordType === 'Worker';
+    const leaveAllowanceFields = ['paid_leave_allowance', 'casual_leave_allowance'];
     const options = Object.entries(optionalFields).filter(([field]) =>
-      Object.hasOwn(body, field) || (!worker && id === null && field === 'birth_date'));
+      Object.hasOwn(body, field) || (!worker && id === null && field === 'birth_date') ||
+      (id === null && leaveAllowanceFields.includes(field)));
     const writeFields = [...detailFields, ...options.map(([field]) => field)];
     const values = employeePayload(body, id === null, worker);
     const [ , name, , , , phone] = values;
     for (const [field, parse] of options) {
       const value = body[field];
-      if (worker && (value == null || value === '') && field === 'birth_date') values.push(null);
-      else if (worker && (value == null || value === '') && ['paid_leave_allowance', 'casual_leave_allowance'].includes(field)) values.push(6);
+      if (field === 'birth_date' && (value == null || value === '')) values.push(null);
+      else if (leaveAllowanceFields.includes(field) && (value == null || value === '')) values.push(0);
       else values.push(parse(value));
     }
     if (id) {
