@@ -15,9 +15,18 @@ publicMedicalLeave.use(rateLimit({windowMs:15*60000,limit:30,message:{message:'T
 publicMedicalLeave.post('/employee',async(req,res)=>{
   const name=text(req.body?.name,'Employee name').replace(/\s+/g,' ');
   const people=await rows(`SELECT e.id,e.full_name,e.department,e.designation FROM hrms.employees e
-    WHERE strpos(' ' || regexp_replace(lower(e.full_name COLLATE "default"), '[[:space:]]+', ' ', 'g') || ' ',
-                 ' ' || lower($1) || ' ') > 0 AND NOT EXISTS
-    (SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete')
+    CROSS JOIN LATERAL (
+      SELECT trim(regexp_replace(lower(e.full_name COLLATE "default"), '[[:space:]]+', ' ', 'g')) AS normalized
+    ) n
+    WHERE (
+      strpos(' ' || n.normalized || ' ', ' ' || lower($1) || ' ') > 0
+      OR (strpos(n.normalized, ' ') > 0 AND lower($1) IN (
+        split_part(n.normalized, ' ', 1) || ' ' || split_part(n.normalized, ' ', -1),
+        split_part(n.normalized, ' ', -1) || ' ' || split_part(n.normalized, ' ', 1)
+      ))
+    ) AND NOT EXISTS (
+      SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete'
+    )
     ORDER BY e.full_name, e.id`,[name]);
   res.json(people);
 });
