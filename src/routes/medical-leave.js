@@ -13,12 +13,12 @@ medicalLeave.use(requireHR);
 const event = (id,user,message,c) => execute('INSERT INTO hrms.medical_leave_events (request_id,actor_id,event) VALUES ($1,$2,$3)',[id,user,message],c);
 async function record(req,c,lock=false) {
   const [r]=await rows('SELECT * FROM hrms.medical_leave_requests WHERE id=$1'+(lock?' FOR UPDATE':''),[validUuid(req.params.id,'request')],c);
-  if(!r)missing('Medical leave request not found.');
+  if(!r)missing('Leave request not found.');
   requireEmployeeAccess(req.user,r.employee_id);
   return r;
 }
 medicalLeave.get('/',async(req,res)=>{
-  const records=await rows(`SELECT r.id,r.employee_id,r.from_date,r.to_date,r.reason,r.remarks,r.status,r.report_file_id,
+  const records=await rows(`SELECT r.id,r.employee_id,r.from_date,r.to_date,r.category,r.reason,r.remarks,r.status,r.report_file_id,
     r.created_at,r.submitted_at,r.reviewed_at,r.leave_record_id,r.identity_verified,
     (r.report_file_id IS NOT NULL OR r.report_object_key IS NOT NULL) AS has_report,
     e.full_name,e.employee_number,e.department,e.designation
@@ -55,7 +55,7 @@ medicalLeave.post('/:id/review',requireHR,async(req,res)=>{
     if(decision==='Approved'){
       if(!r.identity_verified && req.body.identity_confirmed!==true)throw new HttpError(400,'Confirm the request with the employee before approval.');
       const type=choice(req.body.leave_type,'leave type',['CL','PL']);
-      if(req.body.approved_management!==true)throw new HttpError(400,'Record Management approval before approving medical leave.');
+      if(req.body.approved_management!==true)throw new HttpError(400,'Record Management approval before approving leave.');
       const [employee]=await rows('SELECT id,paid_leave_allowance,casual_leave_allowance FROM hrms.employees WHERE id=$1 FOR UPDATE',[r.employee_id],c);
       await requireActiveEmployee(r.employee_id, c, 'This employee has completed their exit. Reject or close this request.');
       const existing=await rows('SELECT * FROM hrms.leave_records WHERE employee_id=$1 FOR UPDATE',[r.employee_id],c);
@@ -80,7 +80,7 @@ medicalLeave.post('/:id/review',requireHR,async(req,res)=>{
           VALUES ($1,$2,$3,$4,$5,$6,TRUE,TRUE)
           ON CONFLICT (employee_id,leave_type,from_date,to_date) DO UPDATE
           SET approved_management=TRUE,approved_hr=TRUE`,
-          [r.employee_id,type,todayInIndia(),range.from_date,range.to_date,'Medical urgency: '+r.reason],c);
+          [r.employee_id,type,todayInIndia(),range.from_date,range.to_date,r.category+': '+r.reason],c);
         created.push(id);
       }
       leaveId=created[0]??covered[0]?.id;

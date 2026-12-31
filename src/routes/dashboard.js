@@ -21,11 +21,14 @@ async function hrDashboard(connection, today) {
     (SELECT COUNT(*) FROM hrms.employees e WHERE e.record_type='Employee' AND NOT EXISTS (SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete')) AS employees,
     (SELECT COUNT(*) FROM hrms.employees e WHERE e.record_type='Worker' AND NOT EXISTS (SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete')) AS workers,
     (SELECT COUNT(*) FROM hrms.employees e WHERE e.record_type='Intern' AND NOT EXISTS (SELECT 1 FROM hrms.resignations r WHERE r.employee_id=e.id AND r.handover='Complete' AND r.assets='Complete')) AS interns,
-    (SELECT COUNT(*) FROM hrms.medical_leave_requests WHERE status = 'Pending') AS pending_leave_requests,
     (SELECT COUNT(*) FROM hrms.candidates WHERE interview_date BETWEEN $1 AND $2) AS interviews,
     (SELECT COUNT(DISTINCT employee_id) FROM hrms.od_records
       WHERE approved_management = TRUE AND CAST($3 AS DATE) BETWEEN from_date AND to_date) AS on_site`,
   [monday, sunday, today], connection);
+  const pendingRequests = await rows(`SELECT r.id,e.full_name,r.from_date,r.to_date,r.category,r.reason
+    FROM hrms.medical_leave_requests r JOIN hrms.employees e ON e.id=r.employee_id
+    WHERE r.status='Pending' ORDER BY r.submitted_at DESC,r.id DESC`, [], connection);
+  counts.pending_leave_requests = pendingRequests.length;
   const employees = await rows(`SELECT e.id,e.full_name,e.previous_employment,e.pf_applicable,e.esic_applicable,
     (EXTRACT(MONTH FROM e.birth_date) = EXTRACT(MONTH FROM CAST($1 AS DATE))
      AND EXTRACT(DAY FROM e.birth_date) = EXTRACT(DAY FROM CAST($1 AS DATE))) AS birthday_today
@@ -54,7 +57,7 @@ async function hrDashboard(connection, today) {
       SELECT o.updated_at, COALESCE(e.full_name, e.record_type || ' #' || e.id), 'Outdoor Duty', 'Site visit recorded', e.id, e.record_type
         FROM hrms.od_records o JOIN hrms.employees e ON e.id = o.employee_id
     ) AS activity_log ORDER BY activity_at DESC, subject_id DESC, module LIMIT 6`, [], connection);
-  return { counts, recent, birthdays };
+  return { counts, recent, birthdays, pendingRequests };
 }
 
 async function employeeDashboard(connection, today, employeeId) {
